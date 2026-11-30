@@ -15,6 +15,6 @@ Trabalho da Pós-Graduação FIAP em Data Analytics, turma 2DTABB. O projeto ana
 
 ## Notebook
 
-O notebook `Tech_Challenge_02_Estrutura_Medalhao.ipynb` documenta a preparação da base nas camadas Bronze, Silver e Gold. O arquivo de dados utilizado localmente está em `Fontes/Bank Customer Churn Prediction.csv`.
+O notebook `Tech_Challenge_02_Estrutura_Medalhao.ipynb` documenta a preparação da base nas camadas Bronze, Silver e Gold. O arquivo de dados utilizado está em `Fontes/Bank Customer Churn Prediction.csv`.
 
 Ambiente utilizado para validar o notebook: Python 3.12.10.
