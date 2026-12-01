@@ -1,4 +1,4 @@
-# Tech Challenge 02 — Análise de Churn Bancário
+# Tech Challenge 02 - Fase 03 — Análise de Churn Bancário
 
 Trabalho da Pós-Graduação FIAP em Data Analytics, turma 2DTABB. O projeto analisa o churn de clientes bancários e prepara uma reprodução em Python das consultas realizadas em SQL no AWS Athena.
 
