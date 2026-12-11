@@ -1,69 +1,43 @@
 -- Tech Challenge - Fase 3
 -- Scripts SQL para AWS Athena
--- Criacao do banco/tabela e queries analíticas com resultados de referência.
+-- Queries analiticas da camada Gold com resultados de referencia.
 --
 -- Como usar:
--- 1. Substitua SEU-BUCKET pelo nome real do bucket no script de criacao.
--- 2. Execute o script da secao 1 e valide a carga pela secao 2.
--- 3. Rode cada query da secao 3 e compare com o resultado de referência.
+-- 1. Confirme que a tabela churn_bancario.clientes_gold foi criada.
+-- 2. Valide a tabela pela secao 2.
+-- 3. Rode cada query da secao 3 e compare com o resultado de referencia.
 -- 4. Os resultados de referência foram calculados sobre o CSV fornecido.
 --    Se o resultado for diferente, revise a carga da tabela.
 --
 -- As queries usam sintaxe compatível com Athena.
--- O banco se chama churn_bancario e a tabela clientes.
+-- O banco se chama churn_bancario e as consultas usam clientes_gold.
 -- Prefixos numericos em faixas mantem a ordem correta no ORDER BY.
 --
 -- Em todas as queries por grupo, pct_churn =
 -- clientes que sairam / total de clientes do grupo * 100.
 
 -- ============================================================================
--- 1. Criacao do banco e da tabela
+-- 1. Pre-requisito: tabela Gold criada
 -- ============================================================================
 
-CREATE DATABASE IF NOT EXISTS churn_bancario;
-
-CREATE EXTERNAL TABLE IF NOT EXISTS churn_bancario.clientes (
-  customer_id       BIGINT,
-  credit_score      INT,
-  country           STRING,
-  gender            STRING,
-  age               INT,
-  tenure            INT,
-  balance           DOUBLE,
-  products_number   INT,
-  credit_card       INT,
-  active_member     INT,
-  estimated_salary  DOUBLE,
-  churn             INT
-)
-ROW FORMAT DELIMITED
-  FIELDS TERMINATED BY ','
-STORED AS TEXTFILE
-LOCATION 's3://SEU-BUCKET/dados/churn/'
-TBLPROPERTIES ('skip.header.line.count' = '1');
-
--- Utilizamos código SQL para a criação da tabela, pois o processo, através da interface gráfica
--- do Athena, apresentou erro ao tentar criar o Banco de Dados/ tabelas.
--- Alternativa caso a tabela venha com colunas nulas:
--- substitua o ROW FORMAT da tabela acima pelo OpenCSVSerde.
--- Com essa alternativa, todas as colunas ficam como STRING e as queries
--- precisam usar CAST para operar com valores numericos.
---
--- ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
--- WITH SERDEPROPERTIES ('separatorChar' = ',', 'quoteChar' = '"')
+-- A tabela Gold foi materializada a partir da Silver em Parquet.
+-- As consultas analiticas abaixo usam os nomes de colunas em portugues:
+-- id_cliente, pontuacao_credito, pais, genero, idade,
+-- tempo_relacionamento, saldo, quantidade_produtos,
+-- possui_cartao_credito, membro_ativo, salario_estimado e evasao.
 
 -- ============================================================================
--- 2. Validacao da carga
+-- 2. Validacao da tabela Gold
 -- ============================================================================
 
 SELECT *
-FROM churn_bancario.clientes
+FROM churn_bancario.clientes_gold
 LIMIT 10;
 
 SELECT COUNT(*) AS total
-FROM churn_bancario.clientes;
+FROM churn_bancario.clientes_gold;
 
--- Esperado: 10000
+-- Esperado: 10.000
 
 -- ============================================================================
 -- 3. Queries analiticas
@@ -74,8 +48,8 @@ FROM churn_bancario.clientes;
 
 SELECT
   COUNT(*)                    AS total_clientes,
-  COUNT(DISTINCT customer_id) AS clientes_unicos
-FROM churn_bancario.clientes;
+  COUNT(DISTINCT id_cliente)  AS clientes_unicos
+FROM churn_bancario.clientes_gold;
 
 -- Resultado de referencia:
 -- total_clientes | clientes_unicos
@@ -88,9 +62,9 @@ FROM churn_bancario.clientes;
 -- Qual a porcentagem de churn total?
 SELECT
   COUNT(*)                                AS total_clientes,
-  SUM(churn)                              AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2) AS pct_churn
-FROM churn_bancario.clientes;
+  SUM(evasao)                             AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2) AS pct_churn
+FROM churn_bancario.clientes_gold;
 
 
 -- Resultado de referencia:
@@ -103,12 +77,12 @@ FROM churn_bancario.clientes;
 -- Pergunta 3
 -- Qual a taxa de churn por pais?
 SELECT
-  country                                 AS pais,
+  pais,
   COUNT(*)                                AS total_clientes,
-  SUM(churn)                              AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2) AS pct_churn
-FROM churn_bancario.clientes
-GROUP BY country
+  SUM(evasao)                             AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2) AS pct_churn
+FROM churn_bancario.clientes_gold
+GROUP BY pais
 ORDER BY pct_churn DESC;
 -- Resultado de referencia:
 -- pais    | total_clientes | clientes_churn | pct_churn
@@ -124,12 +98,12 @@ ORDER BY pct_churn DESC;
 -- Pergunta 4
 -- Existe diferenca significativa de churn entre generos?
 SELECT
-  gender                                  AS genero,
+  genero,
   COUNT(*)                                AS total_clientes,
-  SUM(churn)                              AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2) AS pct_churn
-FROM churn_bancario.clientes
-GROUP BY gender
+  SUM(evasao)                             AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2) AS pct_churn
+FROM churn_bancario.clientes_gold
+GROUP BY genero
 ORDER BY pct_churn DESC;
 -- Resultado de referencia:
 -- genero | total_clientes | clientes_churn | pct_churn
@@ -144,16 +118,16 @@ ORDER BY pct_churn DESC;
 -- Quais sao as faixas etarias com maior indice de churn?
 SELECT
   CASE
-    WHEN age < 30 THEN '1. Ate 29 anos'
-    WHEN age < 40 THEN '2. 30 a 39 anos'
-    WHEN age < 50 THEN '3. 40 a 49 anos'
-    WHEN age < 60 THEN '4. 50 a 59 anos'
+    WHEN idade < 30 THEN '1. Ate 29 anos'
+    WHEN idade < 40 THEN '2. 30 a 39 anos'
+    WHEN idade < 50 THEN '3. 40 a 49 anos'
+    WHEN idade < 60 THEN '4. 50 a 59 anos'
     ELSE               '5. 60 anos ou mais'
   END                                     AS faixa_etaria,
   COUNT(*)                                AS total_clientes,
-  SUM(churn)                              AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2) AS pct_churn
-FROM churn_bancario.clientes
+  SUM(evasao)                             AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2) AS pct_churn
+FROM churn_bancario.clientes_gold
 GROUP BY 1
 ORDER BY pct_churn DESC;
 -- Resultado de referencia:
@@ -178,18 +152,18 @@ ORDER BY pct_churn DESC;
 -- Como no qcut, os intervalos sao fechados a direita.
 SELECT
   CASE
-    WHEN balance = 0       THEN '1. Saldo zero'
-    WHEN balance <= 100181.975 THEN '2. Quartil 1'
-    WHEN balance <= 119839.69  THEN '3. Quartil 2'
-    WHEN balance <= 139512.29  THEN '4. Quartil 3'
+    WHEN saldo = 0       THEN '1. Saldo zero'
+    WHEN saldo <= 100181.975 THEN '2. Quartil 1'
+    WHEN saldo <= 119839.69  THEN '3. Quartil 2'
+    WHEN saldo <= 139512.29  THEN '4. Quartil 3'
     ELSE                           '5. Quartil 4'
   END                                     AS faixa_saldo,
-  MIN(balance)                            AS saldo_minimo,
-  MAX(balance)                            AS saldo_maximo,
+  MIN(saldo)                              AS saldo_minimo,
+  MAX(saldo)                              AS saldo_maximo,
   COUNT(*)                                AS total_clientes,
-  SUM(churn)                              AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2) AS pct_churn
-FROM churn_bancario.clientes
+  SUM(evasao)                             AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2) AS pct_churn
+FROM churn_bancario.clientes_gold
 GROUP BY 1
 ORDER BY 1;
 
@@ -210,12 +184,12 @@ ORDER BY 1;
 -- Complemento: saldo medio de quem saiu x quem ficou.
 -- Esta consulta complementar foi mantida conforme o documento original.
 SELECT
-  CASE WHEN churn = 1 THEN 'Saiu' ELSE 'Permaneceu' END AS situacao,
-  COUNT(*)                                               AS total_clientes,
-  ROUND(AVG(balance), 2)                                 AS saldo_medio
-FROM churn_bancario.clientes
-GROUP BY churn
-ORDER BY churn DESC;
+  CASE WHEN evasao = 1 THEN 'Saiu' ELSE 'Permaneceu' END AS situacao,
+  COUNT(*)                                                AS total_clientes,
+  ROUND(AVG(saldo), 2)                                   AS saldo_medio
+FROM churn_bancario.clientes_gold
+GROUP BY evasao
+ORDER BY evasao DESC;
 -- Resultado de referencia:
 -- situacao   | total_clientes | saldo_medio
 -- Saiu       | 2037           | 91108.54
@@ -227,13 +201,13 @@ ORDER BY churn DESC;
 -- Pergunta 7
 -- Qual e a relacao entre o numero de produtos e o churn?
 SELECT
-  products_number                         AS qtd_produtos,
+  quantidade_produtos                     AS qtd_produtos,
   COUNT(*)                                AS total_clientes,
-  SUM(churn)                              AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2) AS pct_churn
-FROM churn_bancario.clientes
-GROUP BY products_number
-ORDER BY products_number;
+  SUM(evasao)                             AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2) AS pct_churn
+FROM churn_bancario.clientes_gold
+GROUP BY quantidade_produtos
+ORDER BY quantidade_produtos;
 -- Resultado de referencia:
 -- qtd_produtos | total_clientes | clientes_churn | pct_churn
 -- 1            | 5084           | 1409           | 27.71
@@ -248,12 +222,12 @@ ORDER BY products_number;
 -- Pergunta 8
 -- Clientes ativos tem menor probabilidade de churn?
 SELECT
-  CASE WHEN active_member = 1 THEN 'Ativo' ELSE 'Inativo' END AS situacao,
-  COUNT(*)                                                     AS total_clientes,
-  SUM(churn)                                                   AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2)                      AS pct_churn
-FROM churn_bancario.clientes
-GROUP BY active_member
+  CASE WHEN membro_ativo = 1 THEN 'Ativo' ELSE 'Inativo' END AS situacao,
+  COUNT(*)                                                    AS total_clientes,
+  SUM(evasao)                                                 AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2)                   AS pct_churn
+FROM churn_bancario.clientes_gold
+GROUP BY membro_ativo
 ORDER BY pct_churn DESC;
 -- Resultado de referencia:
 -- situacao | total_clientes | clientes_churn | pct_churn
@@ -267,16 +241,16 @@ ORDER BY pct_churn DESC;
 -- Existe relacao entre credito e churn? (churn por faixa de credit_score)
 SELECT
   CASE
-    WHEN credit_score < 500 THEN '1. Ate 499'
-    WHEN credit_score < 600 THEN '2. 500 a 599'
-    WHEN credit_score < 700 THEN '3. 600 a 699'
-    WHEN credit_score < 800 THEN '4. 700 a 799'
+    WHEN pontuacao_credito < 500 THEN '1. Ate 499'
+    WHEN pontuacao_credito < 600 THEN '2. 500 a 599'
+    WHEN pontuacao_credito < 700 THEN '3. 600 a 699'
+    WHEN pontuacao_credito < 800 THEN '4. 700 a 799'
     ELSE                         '5. 800 ou mais'
   END                                     AS faixa_credit_score,
   COUNT(*)                                AS total_clientes,
-  SUM(churn)                              AS clientes_churn,
-  ROUND(100.0 * SUM(churn) / COUNT(*), 2) AS pct_churn
-FROM churn_bancario.clientes
+  SUM(evasao)                             AS clientes_churn,
+  ROUND(100.0 * SUM(evasao) / COUNT(*), 2) AS pct_churn
+FROM churn_bancario.clientes_gold
 GROUP BY 1
 ORDER BY 1;
 -- Resultado de referencia:
@@ -295,14 +269,14 @@ ORDER BY 1;
 -- Compare o salario estimado medio entre clientes que sairam e permaneceram.
 
 SELECT
-  CASE WHEN churn = 1 THEN 'Saiu' ELSE 'Permaneceu' END AS situacao,
-  COUNT(*)                                               AS total_clientes,
-  ROUND(AVG(estimated_salary), 2)                        AS salario_medio_estimado,
-  ROUND(MIN(estimated_salary), 2)                        AS salario_minimo,
-  ROUND(MAX(estimated_salary), 2)                        AS salario_maximo
-FROM churn_bancario.clientes
-GROUP BY churn
-ORDER BY churn DESC;
+  CASE WHEN evasao = 1 THEN 'Saiu' ELSE 'Permaneceu' END AS situacao,
+  COUNT(*)                                                AS total_clientes,
+  ROUND(AVG(salario_estimado), 2)                        AS salario_medio_estimado,
+  ROUND(MIN(salario_estimado), 2)                        AS salario_minimo,
+  ROUND(MAX(salario_estimado), 2)                        AS salario_maximo
+FROM churn_bancario.clientes_gold
+GROUP BY evasao
+ORDER BY evasao DESC;
 
 -- Resultado de referencia:
 -- situacao   | total_clientes | salario_medio_estimado | salario_minimo | salario_maximo
